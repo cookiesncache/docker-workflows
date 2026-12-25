@@ -1,0 +1,42 @@
+name: ci
+
+# Every image repository runs what is on main here, so a broken workflow file breaks all of them at
+# once. This only reads the files: it never runs the shared workflows, and its token is read-only.
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  # Job name is the required-status-check context in main's ruleset (README.md).
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned and checksum-verified, ShellCheck included (actionlint runs it over the `run:` blocks):
+      # the runner's preinstalled one moves, and a new release would turn an unrelated PR red.
+      - name: Install actionlint and ShellCheck (pinned)
+        env:
+          AL_VERSION: 1.7.12
+          AL_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SC_VERSION: v0.11.0
+          SC_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${AL_VERSION}/actionlint_${AL_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SC_VERSION}/shellcheck-${SC_VERSION}.linux.x86_64.tar.xz"
+          sha256sum -c - <<< "${AL_SHA256}  actionlint.tar.gz"
+          sha256sum -c - <<< "${SC_SHA256}  shellcheck.tar.xz"
+          tar -xzf actionlint.tar.gz actionlint
+          tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-${SC_VERSION}/shellcheck"
+
+      - name: Lint the workflows
+        run: '"${RUNNER_TEMP}/actionlint" -color -shellcheck "${RUNNER_TEMP}/shellcheck"'

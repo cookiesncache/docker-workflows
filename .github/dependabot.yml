@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Proposes new versions of the actions pinned here, above all fetch-metadata. Nothing in this
+  # repository merges them: merging one is what lets it run in the image repositories, so each waits
+  # for a review (README.md, "Reviewing a fetch-metadata update").
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Dependabot's default, spelled out so that a change of default cannot move it.
+    cooldown:
+      default-days: 3
