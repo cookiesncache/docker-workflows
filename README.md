@@ -4,7 +4,7 @@ Shared GitHub Actions workflows that keep my Docker image repos up to date.
 
 | Workflow | What it does in the repository that calls it |
 | --- | --- |
-| [`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml) | Merges Dependabot's base-image and security updates once the required check passes. Base images can be held for a soak first. Everything else waits for a review. |
+| [`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml) | Merges Dependabot's base-image updates once the required check passes, at once or after a soak. Everything else waits for a review. |
 | [`dependabot-stale.yml`](.github/workflows/dependabot-stale.yml) | Keeps one issue open while any Dependabot PR has been open too long, and closes it when none are left. |
 
 Both are [reusable workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
@@ -41,8 +41,6 @@ jobs:
     with:
       docker-soak-days: 0
       require-dependabot-actor: false
-    secrets:
-      DEPENDABOT_ALERTS_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
 ```
 
 `.github/workflows/dependabot-stale.yml`
@@ -99,8 +97,6 @@ jobs:
     with:
       docker-soak-days: 3
       docker-soak-image: linuxserver/baseimage-ubuntu
-    secrets:
-      DEPENDABOT_ALERTS_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
 ```
 
 `.github/workflows/dependabot-stale.yml`
@@ -151,17 +147,14 @@ closed by the new one.
    Without one, nothing stands between a new base image and `main`.
 2. In **Settings → General**, turn on **Allow auto-merge** and **Allow squash merging**.
 3. In **Settings → Actions → General**, allow this repository's workflows if actions are restricted.
-4. Create a fine-grained token for that repository only, with read-only **Dependabot alerts** and
-   **Metadata**. Store it under **Settings → Secrets and variables → Dependabot** as
-   `DEPENDABOT_ALERTS_TOKEN`. An Actions secret of that name is invisible to Dependabot's runs.
-5. Add its own `.github/dependabot.yml` with the `github-actions` and `docker` ecosystems.
-6. Copy a pair of caller files: docker-cups' to merge at once, docker-openclaw's to soak. Set the days,
+4. Add its own `.github/dependabot.yml` with the `github-actions` and `docker` ecosystems.
+5. Copy a pair of caller files: docker-cups' to merge at once, docker-openclaw's to soak. Set the days,
    the image and the cron times. A soak also needs:
    - the Dockerfile at the repository root, with the base pinned as
      `FROM ghcr.io/<image>:<tag>@sha256:<digest>` and nothing after it on that line;
    - a default branch called `main`.
-7. Open the change as a PR. A run where every `dependabot / …` job is *skipped* means the wiring is
-   right; "Startup failure" means a wrong permission, input or secret name. After merging, start
+6. Open the change as a PR. A run where every `dependabot / …` job is *skipped* means the wiring is
+   right; "Startup failure" means a wrong permission or input name. After merging, start
    `dependabot-stale` once by hand from the Actions tab.
 
 ## Protecting this repository
@@ -202,20 +195,22 @@ points to and read the changes between the two versions.
   [can raise](https://docs.github.com/en/code-security/dependabot/troubleshooting-dependabot/troubleshooting-dependabot-on-github-actions#changing-github_token-permissions).
   The caller has to do it, because a called workflow
   [can only lower it](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow).
-- **Secret.** Those runs read
+- **Secrets.** None are needed. Those runs could read
   [Dependabot secrets only](https://docs.github.com/en/code-security/dependabot/troubleshooting-dependabot/troubleshooting-dependabot-on-github-actions#accessing-secrets),
-  under the same `secrets.NAME` syntax, and the caller passes the value on by name. `secrets: inherit`
-  is documented for organizations and enterprises, and would hand over more than is needed. If the
-  secret is missing or expired, the `metadata` job fails and the PR waits; base images are not affected.
+  not Actions secrets.
 - **Which version runs.** The caller file comes from the PR's merge commit, the shared workflow from
   `main` here. Dependabot does not propose updates for a reference to a branch, so it leaves `@main`
   alone.
 - **Write token.** fetch-metadata runs in its own job with `pull-requests: read`. The jobs that can write
   use no third-party action and never check out the PR.
-- **Security updates are rare in practice.** GitHub raises
-  [no Dependabot alerts for actions pinned to a SHA](https://docs.github.com/en/actions/reference/security/secure-use),
-  and none for Docker images. A fix for a SHA-pinned action therefore arrives as a routine update and
-  waits for a review.
+
+### Why security updates do not merge by themselves
+
+There is no special path for them, on purpose. GitHub raises
+[no Dependabot alerts for actions pinned to a SHA](https://docs.github.com/en/actions/reference/security/secure-use),
+and none for Docker images, so in these repositories it would never fire. It would also need a personal
+access token to look the alerts up. A fix for an action arrives as a routine update and waits for a
+review; fixes in the base image arrive with the base-image update, which does merge by itself.
 
 ## The 60-day pause
 

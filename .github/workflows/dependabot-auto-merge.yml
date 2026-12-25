@@ -42,14 +42,6 @@ on:
           person's commit on top.
         type: boolean
         default: true
-    secrets:
-      DEPENDABOT_ALERTS_TOKEN:
-        description: >-
-          Fine-grained token for the calling repository only, read-only Dependabot alerts and
-          Metadata, stored there as a DEPENDABOT secret.
-        # Checks that the caller passes it, not that it has a value: it is empty on scheduled runs,
-        # which read the Actions store and do not need it.
-        required: true
 
 permissions: {}
 
@@ -64,39 +56,21 @@ jobs:
       pull-requests: read
     runs-on: ubuntu-latest
     outputs:
-      dependency-names: ${{ steps.meta.outputs.dependency-names }}
       package-ecosystem: ${{ steps.meta.outputs.package-ecosystem }}
-      ghsa-id: ${{ steps.alert.outputs.ghsa-id }}
     steps:
-      # Needs no secret of ours, so a docker PR is recognised even if the token below has expired.
       - name: Fetch Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Is this a security update? Skipped for docker, which is not a GitHub Advisory Database
-      # ecosystem and so never has an alert to find.
-      - name: Look up the security alert
-        id: alert
-        if: steps.meta.outputs.package-ecosystem != 'docker'
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          alert-lookup: true
-          # NOT secrets.GITHUB_TOKEN: alert-lookup needs a PAT or an App token. Missing or expired,
-          # this step FAILS rather than returning empty, and the PR waits for a manual merge.
-          github-token: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
-
       - name: Say what happens next
         env:
           DEPS: ${{ steps.meta.outputs.dependency-names }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-          GHSA: ${{ steps.alert.outputs.ghsa-id }}
           SOAK_DAYS: ${{ inputs.docker-soak-days }}
         run: |
-          if [[ -n "$GHSA" ]]; then
-            echo "::notice::${DEPS} fixes ${GHSA} - auto-merging"
-          elif [[ "$ECOSYSTEM" != docker ]]; then
+          if [[ "$ECOSYSTEM" != docker ]]; then
             echo "::notice::${DEPS} is a routine ${ECOSYSTEM} update - not auto-merging, left for review"
           elif [[ "$SOAK_DAYS" == 0 ]]; then
             echo "::notice::${DEPS} is a docker update - auto-merging"
@@ -104,20 +78,20 @@ jobs:
             echo "::notice::${DEPS} is a docker update - held; release-soaked enables auto-merge once its commit is ${SOAK_DAYS} days old"
           fi
 
-  # Two things merge by themselves, both gated by the caller's required status check (pr-smoke):
+  # Only docker updates, the base image's digest pin, merge by themselves, gated by the caller's
+  # required status check (pr-smoke): here if docker-soak-days is 0, otherwise through release-soaked
+  # below. pr-smoke boots the resulting image, so holding them for review only delays base security
+  # patches. It catches a broken base, not a malicious one that still boots.
   #
-  #   1. Security updates (non-empty ghsa-id), here and at once.
-  #   2. Docker updates, the base image's digest pin: here if docker-soak-days is 0, otherwise
-  #      through release-soaked below. pr-smoke boots the resulting image, so holding them for
-  #      review only delays base security patches. It catches a broken base, not a malicious one
-  #      that still boots.
-  #
-  # Everything else is a routine update and waits for a human.
+  # Everything else waits for a human. There is deliberately no path for security updates: GitHub
+  # raises no Dependabot alerts for actions pinned to a SHA, nor for Docker images, so it would never
+  # fire, and looking alerts up needs a personal access token:
+  # https://docs.github.com/en/actions/reference/security/secure-use
   auto-merge:
     needs: metadata
     if: >-
-      needs.metadata.outputs.ghsa-id != '' ||
-      (needs.metadata.outputs.package-ecosystem == 'docker' && inputs.docker-soak-days == 0)
+      needs.metadata.outputs.package-ecosystem == 'docker' &&
+      inputs.docker-soak-days == 0
     permissions:
       contents: write
       pull-requests: write
