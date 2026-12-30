@@ -191,7 +191,10 @@ promote 2026.12.5 12; advisory "<= 2026.12.2";           picks 2026.12.3 "no wai
 begin "advisory: an old enough release fixes it, so the rest waits"
 release 2026.12.2 80; release 2026.12.3 5; promote 2026.12.3 5; advisory "< 2026.12.2"; picks 2026.12.2 "at least 3 days"
 begin "advisory: none of the releases fixes it"
-release 2026.12.2 5; promote 2026.12.2 5; advisory "<= 2026.12.2"; picks 2026.12.1 "is affected by 1 advisories"
+release 2026.12.2 5; promote 2026.12.2 5; advisory "<= 2026.12.2"; picks 2026.12.1 "not fixed yet: affects <= 2026.12.2"
+begin "advisory: the pick fixes one, a young release no more than that"
+release 2026.12.2 80; release 2026.12.3 5; promote 2026.12.3 5; advisory "< 2026.12.2"; advisory "<= 2026.12.9"
+picks 2026.12.2 "2026.12.2 fixes 1, and"
 begin "advisory: for a version we do not ship"
 release 2026.12.2 5; promote 2026.12.2 5; advisory "<= 2026.11.9"; picks 2026.12.1; quiet
 begin "advisory: for a plugin"

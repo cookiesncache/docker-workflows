@@ -291,7 +291,12 @@ main() {
             if [ "$PICK_VERSION" != "$best" ]; then
                 finish "$PICK_DIGEST" "$PICK_VERSION" "no wait: fixes ${n} of ${total} advisories that affect ${SHIPPED_VERSION}"
             fi
-            [ "$n" = "$total" ] || warn "${SHIPPED_VERSION} is affected by ${total} advisories, and no release that can be built on fixes all of them"
+            if [ "$n" != "$total" ]; then
+                warn "${SHIPPED_VERSION} is affected by ${total} advisories. ${best:-Staying on it} fixes ${n}, and no newer release that can be built on fixes more"
+                while IFS= read -r v; do
+                    if [ -n "$v" ] && affected "${best:-$SHIPPED_VERSION}" "$v"; then echo "  not fixed yet: affects ${v}"; fi
+                done <<< "$HITS"
+            fi
         fi
     fi
 
