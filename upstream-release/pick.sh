@@ -44,15 +44,16 @@ version_ok() { [[ "${1:-}" =~ ^[0-9]{1,8}(\.[0-9]{1,8}){1,3}(-[0-9]{1,4})?$ ]]; 
 newer() { dpkg --compare-versions "$1" gt "$2"; }
 
 # in_range <version> <range>: npm-style comparators, comma separated and AND-ed, as in GitHub's
-# advisories: "<= 2026.6.6", ">= 2026.5.20, < 2026.6.9", "<=2026.5.5". Anything else is "not in range",
-# which leaves the normal wait in place.
+# advisories: "<= 2026.6.6", ">= 2026.5.20, < 2026.6.9", "<=v2026.5.5". Anything else is "not in range",
+# which leaves the normal wait in place. The v has to go: dpkg sorts letters after digits, so every
+# version would be below it.
 in_range() {
     local v="$1" part op ver
     local -a parts
     version_ok "$v" && [ -n "${2:-}" ] || return 1
     IFS=',' read -ra parts <<< "$2"
     for part in "${parts[@]}"; do
-        [[ "$part" =~ ^[[:space:]]*(<=|>=|<|>|=)[[:space:]]*([A-Za-z0-9][A-Za-z0-9.+~-]*)[[:space:]]*$ ]] || return 1
+        [[ "$part" =~ ^[[:space:]]*(<=|>=|<|>|=)[[:space:]]*v?([0-9][A-Za-z0-9.+~-]*)[[:space:]]*$ ]] || return 1
         ver="${BASH_REMATCH[2]}"
         # Translated, never passed through: dpkg's own `<` and `>` mean "or equal", so the first fixed
         # version would test as still affected.
