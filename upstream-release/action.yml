@@ -1,0 +1,71 @@
+name: Pick a soaked upstream release
+description: >-
+  Chooses which release of an upstream image to build on: the newest one that has been public for the
+  whole wait. Decides only; it builds and publishes nothing.
+
+# A composite action, not a reusable workflow, so that the logic is a script with tests beside it.
+# Callers follow this repository's main branch, as they do for the workflows. Run it in a job of its
+# own with `contents: read`, away from any registry credential. README.md has the caller's job.
+
+inputs:
+  image:
+    description: The upstream image, without a tag, for example ghcr.io/openclaw/openclaw.
+    required: true
+  releases-repo:
+    description: The GitHub repository that publishes its releases, for example openclaw/openclaw.
+    required: true
+  shipped-image:
+    description: The published image that this build updates, with its tag.
+    required: true
+  digest-annotation:
+    description: >-
+      The annotation on shipped-image's index that records the upstream digest it was built from. Its
+      version is read from org.opencontainers.image.version.
+    required: true
+  soak-days:
+    description: >-
+      Whole days a release must have been public. Leave it out: the default is the shared policy, and
+      CI here keeps it equal to docker-soak-days in dependabot-auto-merge.yml.
+    default: '3'
+  promoted-tag:
+    description: The tag upstream moves to its current release. Nothing newer than it is chosen.
+    default: latest
+  advisory-package:
+    description: >-
+      The npm package name that releases-repo's security advisories use. When one affects the shipped
+      version, a release that fixes it does not wait. Empty turns that off.
+    default: ''
+  adopt:
+    description: "'true' takes promoted-tag as it is now, however new. For a manual run only."
+    default: 'false'
+  github-token:
+    description: Only for GitHub's rate limit. Everything that is read is public.
+    default: ${{ github.token }}
+
+outputs:
+  digest:
+    description: The upstream index digest to build on. It is the shipped one when nothing newer qualifies.
+    value: ${{ steps.pick.outputs.digest }}
+  version:
+    description: The upstream version of that digest.
+    value: ${{ steps.pick.outputs.version }}
+  shipped-digest:
+    description: The upstream digest of the published image, or empty when nothing is published.
+    value: ${{ steps.pick.outputs.shipped-digest }}
+
+runs:
+  using: composite
+  steps:
+    - id: pick
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        RELEASES_REPO: ${{ inputs.releases-repo }}
+        SHIPPED_IMAGE: ${{ inputs.shipped-image }}
+        DIGEST_ANNOTATION: ${{ inputs.digest-annotation }}
+        SOAK_DAYS: ${{ inputs.soak-days }}
+        PROMOTED_TAG: ${{ inputs.promoted-tag }}
+        ADVISORY_PACKAGE: ${{ inputs.advisory-package }}
+        ADOPT: ${{ inputs.adopt }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bash "${GITHUB_ACTION_PATH}/pick.sh"

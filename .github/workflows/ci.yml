@@ -1,7 +1,9 @@
 name: ci
 
-# Every image repository runs what is on main here, so a broken workflow file breaks all of them at
-# once. This only reads the files: it never runs the shared workflows, and its token is read-only.
+# Every image repository runs what is on main here, so a broken file breaks all of them at once. This
+# never runs the shared workflows. It does run upstream-release, against stand-ins for the registry and
+# the GitHub API, so nothing that upstream publishes can turn an unrelated PR red. `preview` is the
+# exception, and does not count.
 
 on: pull_request
 
@@ -40,3 +42,75 @@ jobs:
 
       - name: Lint the workflows
         run: '"${RUNNER_TEMP}/actionlint" -color -shellcheck "${RUNNER_TEMP}/shellcheck"'
+
+      - name: Lint the scripts
+        run: |
+          "${RUNNER_TEMP}/shellcheck" -x .github/scripts/check-policy.sh \
+            upstream-release/pick.sh upstream-release/test/run.sh upstream-release/test/docker
+
+      - name: Check that the default waits agree
+        run: bash .github/scripts/check-policy.sh
+
+      - name: Test the choice of an upstream release
+        run: bash upstream-release/test/run.sh
+
+      # The tests above run the script. These three steps run the action around it, as a caller does.
+      - name: Start the stand-ins
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/bin"
+          install -m 755 upstream-release/test/docker "${RUNNER_TEMP}/bin/docker"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+          fixture="${PWD}/upstream-release/test/action"
+          nohup python3 -I upstream-release/test/api.py "$fixture" "${RUNNER_TEMP}/port" > /dev/null 2>&1 &
+          for _ in $(seq 100); do [ -s "${RUNNER_TEMP}/port" ] && break; sleep 0.05; done
+          {
+            echo "FIXTURE=${fixture}/current"
+            echo "GITHUB_API=http://127.0.0.1:$(cat "${RUNNER_TEMP}/port")"
+            echo "NOW=$(date -u -d 2026-12-20T12:00:00Z +%s)"
+          } >> "$GITHUB_ENV"
+
+      - name: Run the action
+        id: pick
+        uses: ./upstream-release
+        with:
+          image: reg/up
+          releases-repo: o/r
+          shipped-image: reg/ours:latest
+          digest-annotation: up.digest
+          advisory-package: up
+
+      - name: Check what it picked
+        env:
+          PICKED: ${{ steps.pick.outputs.version }} ${{ steps.pick.outputs.digest }} ${{ steps.pick.outputs.shipped-digest }}
+        run: |
+          set -euo pipefail
+          printf -v want '2026.12.2 sha256:%064d sha256:%064d' 2 1
+          [ "$PICKED" = "$want" ] || { echo "::error::picked '${PICKED}', not '${want}'"; exit 1; }
+
+  # What the choice would be today, with this PR's code and wait, for the one image that uses it. It reads
+  # upstream's real registry and releases, so it must not decide whether a PR may merge: it is not a
+  # required check, and a failure here only shows as a warning. It publishes nothing.
+  preview:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pick an OpenClaw release
+        id: pick
+        uses: ./upstream-release
+        with:
+          image: ghcr.io/openclaw/openclaw
+          releases-repo: openclaw/openclaw
+          advisory-package: openclaw
+          shipped-image: ghcr.io/${{ github.repository_owner }}/openclaw:latest
+          digest-annotation: io.cookiesncache.openclaw.upstream.digest
+
+      - name: Show it
+        env:
+          VERSION: ${{ steps.pick.outputs.version }}
+        run: echo "docker-openclaw would build on OpenClaw \`${VERSION}\` now." >> "$GITHUB_STEP_SUMMARY"

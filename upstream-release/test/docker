@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Stands in for `docker buildx imagetools inspect <ref> --raw | --format <template>`. It answers from
+# $FIXTURE/images.json: {"<ref>": {"digest", "version", "created", "annotations"} or {"error"}}. A ref
+# that is not listed gets the registry's 404.
+set -euo pipefail
+[ "$1 $2 $3" = "buildx imagetools inspect" ] || { echo "unexpected: docker $*" >&2; exit 64; }
+ref="$4" what="$5 ${6:-}"
+img="$(jq -c --arg r "$ref" '
+    .[$r] // (to_entries | map(select(.key | contains(":")))
+              | map(select(((.key | sub(":[^:/]*$"; "")) + "@" + (.value.digest // "")) == $r)) | first.value) // empty' \
+    "$FIXTURE/images.json")"
+[ -n "$img" ] || { echo "ERROR: ${ref}: not found" >&2; exit 1; }
+if [ "$(jq 'has("error")' <<< "$img")" = true ]; then jq -r .error <<< "$img" >&2; exit 1; fi
+case "$what" in
+    '--raw ') jq -c '{annotations}' <<< "$img" ;;
+    '--format {{.Manifest.Digest}}') jq -r .digest <<< "$img" ;;
+    '--format {{json .Image}}')
+        jq -c '{"linux/amd64": {created, config: {Labels: {"org.opencontainers.image.version": .version}}},
+                "linux/arm64": {created, config: {Labels: {"org.opencontainers.image.version": "wrong platform"}}}}' <<< "$img" ;;
+    *) echo "unexpected: ${what}" >&2; exit 64 ;;
+esac
