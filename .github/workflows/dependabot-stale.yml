@@ -19,11 +19,11 @@ on:
     inputs:
       stale-days:
         description: >-
-          Whole days a Dependabot PR may stay open before it is reported. Keep it above
-          docker-soak-days + 1 (a day of schedule lag), so that a normal soak never trips it, and
+          Whole days a Dependabot PR may stay open before it is reported. Leave it out: the default is
+          above docker-soak-days + 1 (a day of schedule lag), so that a normal soak never trips it, and
           below 7, so that a stuck base image is reported before Dependabot's next weekly run.
         type: number
-        required: true
+        default: 5
 
 permissions: {}
 

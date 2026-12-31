@@ -24,11 +24,12 @@ on:
       docker-soak-days:
         description: >-
           Whole days a base-image update must wait after Dependabot's commit before auto-merge is
-          enabled. 0 enables it at once. Above 0, the caller also needs a daily `schedule` trigger,
-          and `docker-soak-image`.
+          enabled. Leave it out: the default is the shared policy, and the caller then needs a daily
+          `schedule` trigger and `docker-soak-image`. 0 enables auto-merge at once.
         type: number
-        # No default on purpose: a caller that forgets it must fail, not merge at once.
-        required: true
+        # THE wait for image updates. Change it here, in ../../upstream-release/action.yml (releases of
+        # an upstream image) and, if need be, in dependabot-stale.yml: CI fails until they agree.
+        default: 3
       docker-soak-image:
         description: >-
           The ghcr.io image, without the registry, that release-soaked may release, for example
@@ -154,7 +155,7 @@ jobs:
   # Keep docker-soak-days plus a day of schedule lag UNDER 7. Dependabot matches docker PRs on the
   # tag, so while one is open its weekly run proposes no newer digest. 7 days is also LinuxServer's
   # usual release interval, so a longer soak might never finish if Dependabot ever starts moving open
-  # PRs to each new digest. Keep the stale-days of dependabot-stale.yml above docker-soak-days + 1.
+  # PRs to each new digest. .github/scripts/check-policy.sh holds the defaults to this.
   release-soaked:
     if: github.event_name != 'pull_request' && inputs.docker-soak-days != 0
     permissions:
